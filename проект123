@@ -1,0 +1,142 @@
+import tkinter as tk
+from tkinter import ttk, messagebox
+import requests
+import json
+from datetime import datetime
+import os
+
+class CurrencyConverter:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Currency Converter")
+        self.root.geometry("500x500")
+        
+        # Валюты (основные из API)
+        self.currencies = ["USD", "EUR", "GBP", "RUB", "CNY", "JPY", "CAD", "AUD"]
+        
+        # Выбор валют
+        tk.Label(root, text="Из:").pack(pady=5)
+        self.from_var = tk.StringVar(value="USD")
+        from_combo = ttk.Combobox(root, textvariable=self.from_var, values=self.currencies)
+        from_combo.pack(pady=5)
+        
+        tk.Label(root, text="В:").pack(pady=5)
+        self.to_var = tk.StringVar(value="EUR")
+        to_combo = ttk.Combobox(root, textvariable=self.to_var, values=self.currencies)
+        to_combo.pack(pady=5)
+        
+        # Сумма
+        tk.Label(root, text="Сумма:").pack(pady=5)
+        self.amount_entry = tk.Entry(root, font=("Arial", 14))
+        self.amount_entry.pack(pady=5)
+        self.amount_entry.insert(0, "1")
+        
+        # Результат
+        self.result_label = tk.Label(root, text="Результат: ", font=("Arial", 16))
+        self.result_label.pack(pady=20)
+        
+        # Кнопки
+        tk.Button(root, text="Конвертировать", command=self.convert, bg="lightblue").pack(pady=5)
+        tk.Button(root, text="Очистить", command=self.clear).pack(pady=5)
+        
+        # История
+        tk.Label(root, text="История:").pack(pady=(20,5))
+        history_frame = tk.Frame(root)
+        history_frame.pack(fill=tk.BOTH, expand=True, padx=10)
+        self.history_tree = ttk.Treeview(history_frame, columns=("Дата", "Из", "В", "Сумма", "Результат"), show="headings")
+        for col in ("Дата", "Из", "В", "Сумма", "Результат"):
+            self.history_tree.heading(col, text=col)
+            self.history_tree.column(col, width=80)
+        scrollbar = ttk.Scrollbar(history_frame, orient=tk.VERTICAL, command=self.history_tree.yview)
+        self.history_tree.configure(yscroll=scrollbar.set)
+        self.history_tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        
+        tk.Button(root, text="Сохранить историю", command=self.save_history).pack(pady=5)
+        tk.Button(root, text="Загрузить историю", command=self.load_history).pack(pady=5)
+        
+        # Атрибуция API
+        tk.Label(root, text='Курсы от [Exchange Rate API](https://www.exchangerate-api.com)', fg="blue", cursor="hand2").pack(side=tk.BOTTOM, pady=10)
+        
+        self.history_file = "history.json"
+        self.load_history()
+    
+    def get_rates(self, base):
+        try:
+            url = f"https://open.er-api.com/v6/latest/{base}"
+            response = requests.get(url)
+            data = response.json()
+            if data["result"] == "success":
+                return data["rates"]
+            else:
+                messagebox.showerror("Ошибка", "Не удалось получить курсы")
+                return None
+        except:
+            messagebox.showerror("Ошибка", "Проблема с сетью")
+            return None
+    
+    def convert(self):
+        try:
+            amount = float(self.amount_entry.get())
+            if amount <= 0:
+                messagebox.showerror("Ошибка", "Сумма должна быть положительным числом")
+                return
+        except ValueError:
+            messagebox.showerror("Ошибка", "Введите корректную сумму")
+            return
+        
+        from_curr = self.from_var.get()
+        to_curr = self.to_var.get()
+        
+        rates = self.get_rates(from_curr)
+        if rates and to_curr in rates:
+            result = amount * rates[to_curr]
+            self.result_label.config(text=f"Результат: {result:.4f} {to_curr}")
+            
+            # Добавить в историю
+            history_entry = {
+                "date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                "from": from_curr,
+                "to": to_curr,
+                "amount": amount,
+                "result": result
+            }
+            self.history.append(history_entry)
+            self.update_history_table()
+        else:
+            messagebox.showerror("Ошибка", "Валюта не поддерживается")
+    
+    def clear(self):
+        self.amount_entry.delete(0, tk.END)
+        self.result_label.config(text="Результат: ")
+    
+    def update_history_table(self):
+        for item in self.history_tree.get_children():
+            self.history_tree.delete(item)
+        for entry in self.history[-10:]:  # Последние 10
+            self.history_tree.insert("", tk.END, values=(entry["date"], entry["from"], entry["to"], 
+                                                       f"{entry['amount']:.2f}", f"{entry['result']:.4f}"))
+    
+    def save_history(self):
+        with open(self.history_file, "w", encoding="utf-8") as f:
+            json.dump(self.history, f, ensure_ascii=False, indent=2)
+        messagebox.showinfo("Успех", "История сохранена")
+    
+    def load_history(self):
+        if os.path.exists(self.history_file):
+            try:
+                with open(self.history_file, "r", encoding="utf-8") as f:
+                    self.history = json.load(f)
+                self.update_history_table()
+            except:
+                self.history = []
+        else:
+            self.history = []
+    
+    def __del__(self):
+        self.save_history()
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = CurrencyConverter(root)
+    root.mainloop()
